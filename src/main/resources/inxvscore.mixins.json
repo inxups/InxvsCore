@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.inxups.inxvscore.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "target": "DEFAULT",
+  "client": [
+    "client.DisplayMixin",
+    "client.ViewportMixin",
+    "client.GuideRenderMixin",
+    "client.BlueprintWorldRenderMixin",
+    "client.GuideInputMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

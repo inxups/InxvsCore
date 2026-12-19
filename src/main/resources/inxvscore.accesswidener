@@ -1,0 +1,3 @@
+accessWidener v2 named
+# IRecipe.getComponents() exposes the flattened grid but no stride.
+accessible field net/minecraft/ShapedRecipes recipeWidth I

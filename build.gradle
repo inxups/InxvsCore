@@ -1,0 +1,144 @@
+plugins {
+    id "maven-publish"
+    id 'fml-loom' version '0.1'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+// Keep LWJGL Java libraries and Loom's platform-specific natives on the same
+// version. The published mod still uses the player's launcher libraries.
+def useLwjgl293 = providers.gradleProperty('inxvsLwjgl293')
+        .getOrElse('true').toBoolean()
+if (useLwjgl293) {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.lwjgl.lwjgl') {
+                details.useVersion '2.9.3'
+            }
+        }
+    }
+}
+
+repositories {
+    mavenLocal()
+    if (useLwjgl293) {
+        mavenCentral { content { includeGroup("org.lwjgl.lwjgl") } }
+    }
+    // Add repositories to retrieve artifacts from in here.
+    // Only declare repositories required by this project because Loom provides
+    // the repositories needed for Minecraft and its libraries automatically.
+    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
+    // for more information about repository declarations.
+    maven {
+        name = "Spongepowered"
+        // Resolve LWJGL via Maven Central or the original Mojang repository.
+        content { excludeGroup("org.lwjgl.lwjgl") }
+        url = "https://repo.spongepowered.org/repository/maven-public/"
+    }// Dependency library(FastUtil, Gson, etc) download source
+    maven {
+        name = "ModdedMITE"
+        url = "https://maven.limingzxc.top/repository/maven-public/"
+    }
+}
+
+configurations {
+    fml
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+
+    implementation("it.unimi.dsi:fastutil:8.5.12")
+    implementation("com.google.code.gson:gson:2.11.0")
+
+    fml "com.github.MinecraftIsTooEasy:FishModLoader:${project.loader_version}"
+    implementation "com.github.MinecraftIsTooEasy:FishModLoader:${project.loader_version}"
+
+    implementation "org.moddedmite:rusted-iron-core:1.6.2"
+}
+
+def fmlResolvedFile = configurations.fml.singleFile
+
+loom {
+    accessWidenerPath = file("src/main/resources/inxvscore.accesswidener")
+    mergedMinecraftJar()
+    setFML(fmlResolvedFile)
+    dependencies.add("mappings", fmlMCPMappings())
+    mods {
+        create(project.mod_id) {
+            sourceSet sourceSets.main
+        }
+    }
+    runs {
+        client {
+            String name = project.username
+            String width = project.screen_width
+            String height = project.screen_height
+            programArgs "--userProperties", "{}", "--username", name, "--session", "a.a.a.a", "--width", width, "--height", height
+            vmArgs.remove("-XstartOnFirstThread")
+        }
+    }
+}
+
+processResources {
+    inputs.properties(
+            version: project.version,
+            id: project.mod_id,
+            name: project.mod_name
+    )
+
+    filesMatching("fml.mod.json") {
+        expand(inputs.properties)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+java {
+    // Loom automatically attaches sourcesJar to remapSourcesJar and the build lifecycle when it is present.
+    // Remove this line only when source artifacts should not be generated.
+    withSourcesJar()
+
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            artifactId = project.archives_base_name
+            pom {
+                name = project.mod_name
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'staging'
+            url = layout.buildDirectory.dir('repo')
+        }
+        def repo = providers.gradleProperty('gpr.repo')
+                .orElse(providers.environmentVariable('GITHUB_REPOSITORY'))
+        if (repo.isPresent()) {
+            if (!(repo.get() ==~ /[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+/)) {
+                throw new GradleException('Expected gpr.repo in owner/repository format')
+            }
+            maven {
+                name = 'GitHubPackages'
+                url = uri("https://maven.pkg.github.com/${repo.get().toLowerCase(Locale.ROOT)}")
+                credentials {
+                    username = providers.gradleProperty('gpr.user').orElse(providers.environmentVariable('GITHUB_ACTOR')).orNull
+                    password = providers.gradleProperty('gpr.key').orElse(providers.environmentVariable('GITHUB_TOKEN')).orNull
+                }
+            }
+        }
+    }
+}
