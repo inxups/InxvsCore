@@ -16,7 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Function;
+import java.util.function.Supplier;
 
 public final class ItemGuide implements ITooltipListener, IScreenListener {
     @FunctionalInterface
@@ -30,9 +30,20 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
         ItemStack guideStack(int x, int y);
     }
 
-    record Registration(String name, Function<ItemStack, String> category, Provider provider) {}
+    record Key(int id, Integer subtype) {
+        static Key of(ItemStack stack) {
+            return new Key(stack.itemID, stack.getItemSubtype());
+        }
+    }
 
-    private static final Map<String, Registration> PROVIDERS = new LinkedHashMap<>();
+    record Registration(ItemStack icon, Supplier<String> chapter, Provider provider) {}
+
+    private static final Map<Key, Registration> PROVIDERS = new LinkedHashMap<>();
+
+    static Registration lookup(ItemStack stack) {
+        Registration exact = PROVIDERS.get(Key.of(stack));
+        return exact != null ? exact : PROVIDERS.get(new Key(stack.itemID, null));
+    }
 
     private static final long HOLD_NS = 500_000_000L;
     private static KeybindingV1 binding;
@@ -45,18 +56,40 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
 
     private ItemGuide() {}
 
-    /** Register on the client before the RIC keybinding event. Content is requested only on open. */
-    public static void register(String namespace, Provider provider) {
-        register(namespace, namespace, stack -> I18n.getString("inxvscore.guide.items"), provider);
+    private static final Supplier<String> ITEMS = () -> I18n.getString("inxvscore.guide.items");
+
+    /** Register on the client before the RIC keybinding event. Items cover all subtypes. */
+    public static void register(Item item, Provider provider) {
+        register(item, ITEMS, provider);
     }
 
-    /** Return a localized chapter name for each stack. Chapters are scoped to this namespace. */
-    public static void register(String namespace, String modName, Function<ItemStack, String> category, Provider provider) {
-        Objects.requireNonNull(namespace);
-        var registration = new Registration(Objects.requireNonNull(modName),
-                Objects.requireNonNull(category), Objects.requireNonNull(provider));
-        if (PROVIDERS.putIfAbsent(namespace, registration) != null) {
-            throw new IllegalStateException("Guide already registered for " + namespace);
+    public static void register(Block block, Provider provider) {
+        register(block, ITEMS, provider);
+    }
+
+    /** A stack binds its item ID and subtype, independent of count and NBT. */
+    public static void register(ItemStack stack, Provider provider) {
+        register(stack, ITEMS, provider);
+    }
+
+    public static void register(Item item, Supplier<String> chapter, Provider provider) {
+        bind(new ItemStack(item), false, chapter, provider);
+    }
+
+    public static void register(Block block, Supplier<String> chapter, Provider provider) {
+        bind(new ItemStack(block), false, chapter, provider);
+    }
+
+    public static void register(ItemStack stack, Supplier<String> chapter, Provider provider) {
+        bind(stack, true, chapter, provider);
+    }
+
+    private static void bind(ItemStack stack, boolean exact, Supplier<String> chapter, Provider provider) {
+        Objects.requireNonNull(stack.getItem(), "Guide requires a registered item");
+        Key key = exact ? Key.of(stack) : new Key(stack.itemID, null);
+        var registration = new Registration(stack.copy(), Objects.requireNonNull(chapter), Objects.requireNonNull(provider));
+        if (PROVIDERS.putIfAbsent(key, registration) != null) {
+            throw new IllegalStateException("Guide already registered for " + key);
         }
         if (PROVIDERS.size() != 1) return;
 
@@ -82,8 +115,8 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
 
     @Override
     public void onTooltipTail(ItemStack stack, List<String> lines, EntityPlayer player, boolean advanced, Slot slot) {
-        if (page == null && binding != null && binding.keyCode != 0 && PROVIDERS.containsKey(namespace(stack.getItem()))) {
-            lines.add("§7" + I18n.getStringParams("inxvscore.guide.hold", GameSettings.getKeyDisplayString(binding.keyCode)));
+        if (page == null && binding != null && binding.getKey() != 0 && lookup(stack) != null) {
+            lines.add("§7" + I18n.getStringParams("inxvscore.guide.hold", GameSettings.getKeyDisplayString(binding.getKey())));
         }
     }
 
@@ -99,9 +132,11 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
     }
 
     private static boolean down() {
-        int key = binding == null ? 0 : binding.keyCode;
-        if (key < 0) return key >= -100 && key + 100 < Mouse.getButtonCount() && Mouse.isButtonDown(key + 100);
-        return key > 0 && key < Keyboard.KEYBOARD_SIZE && Keyboard.isKeyDown(key);
+        int key = binding == null ? 0 : binding.getKey();
+        if (key == 0 || key >= Keyboard.KEYBOARD_SIZE || key < -100
+                || (key < 0 && key + 100 >= Mouse.getButtonCount())) return false;
+        // Container screens consume input before the gameplay binding state is updated.
+        return GameSettings.isKeyDown(binding);
     }
 
     public static boolean consumeInput(GuiScreen screen) {
@@ -114,7 +149,7 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
             int y = screen.height - Mouse.getEventY() * screen.height / mc.displayHeight - 1;
             int button = Mouse.getEventButton();
             boolean pressed = Mouse.getEventButtonState();
-            if (pressed && button > 0 && binding.keyCode == button - 100) close = true;
+            if (pressed && button > 0 && binding.matches(button - 100)) close = true;
             else close = page.mouse(x, y, button, pressed, Mouse.getEventDWheel());
             // A preview action can close the container and release this page synchronously.
             if (page == null || mc.currentScreen != screen) {
@@ -125,7 +160,7 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
         while (Keyboard.next()) {
             if (close || !Keyboard.getEventKeyState()) continue;
             int k = Keyboard.getEventKey();
-            if (k == Keyboard.KEY_ESCAPE || (k == binding.keyCode && !Keyboard.isRepeatEvent())) close = true;
+            if (k == Keyboard.KEY_ESCAPE || (binding.matches(k) && !Keyboard.isRepeatEvent())) close = true;
             else page.key(k);
         }
         if (close) {
@@ -169,7 +204,7 @@ public final class ItemGuide implements ITooltipListener, IScreenListener {
     }
 
     static void update(GuiScreen screen, ItemStack stack, int x, int y, long now) {
-        if (stack == null || !PROVIDERS.containsKey(namespace(stack.getItem()))) {
+        if (stack == null || lookup(stack) == null) {
             owner = null;
             return;
         }

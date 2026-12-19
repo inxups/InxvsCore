@@ -57,7 +57,7 @@ final class GuidePage {
 
     private void select(GuideCatalog.Row row) {
         catalog.selected = row;
-        content = row.book().registration.provider().describe(row.stack().copy());
+        content = ItemGuide.lookup(row.stack()).provider().describe(row.stack().copy());
         body.moveTo(0);
         reflow();
     }
@@ -251,7 +251,7 @@ final class GuidePage {
     private void drawArticle(Minecraft mc, int mx, int my) {
         var row = catalog.selected;
         int x = split + margin;
-        String path = row.book().registration.name() + "   /   " + row.chapter().name;
+        String path = row.book().name + "   /   " + row.chapter().name;
         font.drawString(fit(path, width - x - font.getStringWidth(close) - 30), x, 10, TEXT_MUTED);
         drawRoundedRect(x, 36, 30, 30, 5, 0xFF2B3237);
         GuideItemSlot.drawIcon(mc, row.stack(), x + 3, 39, 1.5f);

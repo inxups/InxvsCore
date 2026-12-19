@@ -1,6 +1,5 @@
 package com.inxups.inxvscore.client.guide;
 
-import net.minecraft.Item;
 import net.minecraft.ItemStack;
 
 import java.util.ArrayList;
@@ -11,11 +10,11 @@ import java.util.Map;
 /** One snapshot per open guide. Only the selected item needs its full description. */
 final class GuideCatalog {
     static final class Book {
-        final ItemGuide.Registration registration;
+        final String name;
         final Map<String, Chapter> chapters = new LinkedHashMap<>();
 
-        Book(ItemGuide.Registration registration) {
-            this.registration = registration;
+        Book(String name) {
+            this.name = name;
         }
     }
 
@@ -35,33 +34,40 @@ final class GuideCatalog {
     private Chapter expandedChapter;
     Row selected;
 
-    GuideCatalog(Map<String, ItemGuide.Registration> registrations, ItemStack initial) {
-        registrations.forEach((namespace, registration) -> books.put(namespace, new Book(registration)));
-        List<ItemStack> variants = new ArrayList<>();
-        for (Item item : Item.itemsList) {
-            if (item == null) continue;
-            Book book = books.get(ItemGuide.namespace(item));
-            if (book == null || item.getCreativeTab() == null) continue;
-            variants.clear();
-            if (item.getHasSubtypes()) item.getSubItems(item.itemID, item.getCreativeTab(), variants);
-            if (variants.isEmpty()) variants.add(new ItemStack(item));
-            for (ItemStack stack : variants) {
-                if (stack.itemID == initial.itemID && stack.getItemSubtype() == initial.getItemSubtype()) {
-                    if (selected == null) selected = add(book, initial);
-                } else {
-                    add(book, stack);
-                }
+    GuideCatalog(Map<ItemGuide.Key, ItemGuide.Registration> registrations, ItemStack initial) {
+        Map<ItemGuide.Key, ItemStack> icons = new LinkedHashMap<>();
+        for (var entry : registrations.entrySet()) {
+            ItemStack icon = entry.getValue().icon();
+            var item = icon.getItem();
+            if (entry.getKey().subtype() != null) {
+                icons.put(entry.getKey(), icon);
+                continue;
             }
+            if (item.getHasSubtypes() && item.getCreativeTab() != null) {
+                List<ItemStack> variants = new ArrayList<>();
+                item.getSubItems(item.itemID, item.getCreativeTab(), variants);
+                variants.removeIf(variant -> variant.itemID != icon.itemID);
+                for (ItemStack variant : variants) {
+                    icons.putIfAbsent(ItemGuide.Key.of(variant), variant);
+                }
+                if (!variants.isEmpty()) continue;
+            }
+            icons.putIfAbsent(ItemGuide.Key.of(icon), icon);
         }
-        // Preserve the exact hovered stack, including custom names and non-creative variants.
-        if (selected == null) selected = add(books.get(ItemGuide.namespace(initial.getItem())), initial);
+        icons.put(ItemGuide.Key.of(initial), initial);
+        for (ItemStack stack : icons.values()) {
+            String namespace = ItemGuide.namespace(stack.getItem());
+            Book book = books.computeIfAbsent(namespace == null ? "minecraft" : namespace, Book::new);
+            Row row = add(book, stack);
+            if (stack == initial) selected = row;
+        }
         expandedBook = selected.book;
         expandedChapter = selected.chapter;
         rebuild();
     }
 
     private Row add(Book book, ItemStack stack) {
-        String name = book.registration.category().apply(stack);
+        String name = ItemGuide.lookup(stack).chapter().get();
         Chapter chapter = book.chapters.computeIfAbsent(name, Chapter::new);
         ItemStack icon = stack.copy();
         icon.stackSize = 1;
@@ -74,7 +80,7 @@ final class GuideCatalog {
         rows.clear();
         for (Book book : books.values()) {
             if (book.chapters.isEmpty()) continue;
-            rows.add(new Row(book, null, null, book.registration.name()));
+            rows.add(new Row(book, null, null, book.name));
             if (book != expandedBook) continue;
             for (Chapter chapter : book.chapters.values()) {
                 rows.add(new Row(book, chapter, null, chapter.name));

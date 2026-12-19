@@ -15,7 +15,7 @@
 - `gui.GuiTheme` 提供默认主题常量。`gui.GuiRenderer` 绘制面板、槽位、按钮和各类进度条。流体条最后两个参数是流体对象和绘制回调，回调绘制完整内框，框架按液位裁剪。
 - 独立覆盖层可创建 `font.GuiFont`。打开或调整尺寸时调用 `init(mc)`，绘制前调用 `refreshScale()`，关闭时调用 `close()` 释放纹理。Inter 和思源黑体随包分发，格式化文本和缺字回退到原版字体。
 
-## 物品指南（0.5.0）
+## 物品指南（0.9.1）
 
 在有指南的物品上长按 G 半秒打开全屏指南，自动定位到该物品。首次注册指南内容时才订阅事件和注册按键。快捷键使用 `key.inxvscore.guide`，自动读取旧版改键。
 
@@ -23,21 +23,22 @@
 - 滚轮作用于指针所在的一栏，两栏的滚动条均可拖动。上下键、Page Up / Page Down、Home / End 控制右侧正文。
 - 按 Esc、再次按指南键或点击右上角“返回”关闭指南，底层容器保持打开。
 
-在客户端初始化时、RIC 注册按键之前，按物品所属的 FML 命名空间注册内容。方块物品使用方块的命名空间。下面的示例使用 `com.inxups.inxvscore.client.guide` 中的两个类。
+在客户端初始化时、RIC 注册按键之前，为需要指南的物品或方块单独注册页面。
 
 ```java
-ItemGuide.register("example", "Example",
-    stack -> I18n.getString(stack.getItem() instanceof ItemBlock ? "example.guide.blocks" : "example.guide.items"),
-    stack -> {
-        GuideContent page = new GuideContent(I18n.getString("example.guide.title"));
-        page.section(I18n.getString("example.guide.usage"), stack.getDisplayName());
-        return page;
-    });
+ItemGuide.Provider usage = stack -> {
+    GuideContent page = new GuideContent(I18n.getString("example.guide.title"));
+    page.section(I18n.getString("example.guide.usage"), stack.getDisplayName());
+    return page;
+};
+ItemGuide.register(item, usage);
+ItemGuide.register(block, () -> I18n.getString("example.guide.blocks"), usage);
+ItemGuide.register(new ItemStack(item, 1, 2), specializedProvider);
 ```
 
-每个命名空间只注册一次。第三个参数返回分区的本地化名称。同一模组内名称相同的物品分到同一区，不同模组的同名分区相互独立。旧的两参数 `register(namespace, provider)` 默认归入“物品”分区。
+`Item` 和 `Block` 覆盖全部子类型。`ItemStack` 按物品 ID 和子类型匹配，优先于通用绑定，数量和 NBT 不参与匹配。同一绑定重复注册会抛出异常。目录按命名空间分组，默认章节为“物品”，可传入本地化章节名称的 Supplier。
 
-打开指南时从已注册模组的创造栏物品和子类型生成目录，并保留当前悬停物品的实际数据。只有选中物品时才查询正文，可以在回调中读取已注册的配方和当前语言文本。`page.list(标题, List<String>)` 按名称分隔并折行。自绘物品槽的界面可实现 `ItemGuide.Hover`，无命中时返回 `null`，继续检查容器槽位和可选的 EMI 悬停回调。
+打开指南时只列出显式注册的物品，通用绑定展开创造栏子类型，并保留当前悬停物品的实际数据。只有选中物品时才查询正文，可以在回调中读取已注册的配方和当前语言文本。`page.list(标题, List<String>)` 按名称分隔并折行。自绘物品槽的界面可实现 `ItemGuide.Hover`，无命中时返回 `null`，继续检查容器槽位和可选的 EMI 悬停回调。
 
 用 `page.preview(GuideContent.Preview)` 在正文中嵌入交互预览。每次创建页面时传入独立实例。实现 `draw(font, width, height, mouseX, mouseY)` 在预览局部坐标内绘制，按需实现 `click(x, y, button)` 和 `drag(dx, dy)` 响应点击和左键拖动。ICore 负责滚动、裁剪和隔离深度缓冲，具体模型由注册模组提供。
 
@@ -182,7 +183,7 @@ var plan = new Blueprint(id, title, materials, new Blueprint.Rules() {}, List.of
 
 ## Maven 发布
 
-- `./gradlew publishToMavenLocal` 发布到本机 Maven 仓库。依赖项目在 `repositories` 中添加 `mavenLocal()`，再声明 `implementation "com.inxups:inxvs-core:0.9.0"`。
+- `./gradlew publishToMavenLocal` 发布到本机 Maven 仓库。依赖项目在 `repositories` 中添加 `mavenLocal()`，再声明 `implementation "com.inxups:inxvs-core:0.9.1"`。
 - `./gradlew publishMavenJavaPublicationToStagingRepository` 只写入 `build/repo/`。
 
 ### GitHub Packages

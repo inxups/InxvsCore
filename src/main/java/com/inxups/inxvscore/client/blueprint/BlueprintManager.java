@@ -10,6 +10,7 @@ import moddedmite.rustedironcore.api.multiblock.BlockPos;
 import moddedmite.rustedironcore.api.multiblock.StructureRotation;
 import net.minecraft.EnumFace;
 import net.minecraft.MathHelper;
+import net.minecraft.GuiScreen;
 import net.minecraft.Minecraft;
 import net.minecraft.ResourceLocation;
 import net.minecraft.World;
@@ -155,7 +156,7 @@ public final class BlueprintManager implements ITickListener {
     }
 
     private static void handleKeybindings(Minecraft mc) {
-        boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)
+        boolean shift = GuiScreen.isShiftKeyDown()
                 || mc.thePlayer.isSneaking();
         if (keyLock != null && keyLock.consumeClick()) {
             playClick(mc);
